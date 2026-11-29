@@ -114,3 +114,34 @@ export class SLoad extends Tag {
         return new SLoad(this.slot.eval(), this.variable);
     }
 }
+
+/**
+ * Reads a transient storage slot, introduced in `Cancun` by `TLOAD`.
+ *
+ * Transient storage is discarded at the end of each transaction,
+ * so it is kept apart from the contract's (persistent) variables and mappings.
+ *
+ * @see https://eips.ethereum.org/EIPS/eip-1153
+ */
+export class TLoad extends Tag {
+    readonly tag = 'TLoad';
+    constructor(readonly slot: Expr) {
+        super(slot.depth + 1, slot.count + 1);
+    }
+    eval(): Expr {
+        return new TLoad(this.slot.eval());
+    }
+}
+
+/**
+ * Writes a transient storage slot, introduced in `Cancun` by `TSTORE`.
+ *
+ * @see https://eips.ethereum.org/EIPS/eip-1153
+ */
+export class TStore implements IInst {
+    readonly name = 'TStore';
+    constructor(readonly slot: Expr, readonly data: Expr) { }
+    eval() {
+        return new TStore(this.slot.eval(), this.data.eval());
+    }
+}

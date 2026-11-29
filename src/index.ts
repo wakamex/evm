@@ -8,7 +8,7 @@ import ERCs from './ercs';
 import { EVM } from './evm';
 import { splitMetadataHash, type Metadata } from './metadata';
 import { State } from './state';
-import { Shanghai, type Members, type Opcode } from './step';
+import { Cancun, type Members, type Opcode, type StepFn, type Undef } from './step';
 import type { Type } from './abi';
 
 /**
@@ -67,11 +67,13 @@ export class Contract {
     /**
      *
      * @param bytecode the bytecode to analyze in hexadecimal format.
+     * @param step the execution fork to analyze `bytecode` with, _e.g._, `new Shanghai()`. Defaults to the latest fork, `Cancun`.
      */
-    constructor(bytecode: Parameters<typeof arrayify>[0], step = new Shanghai(), main = new State<Inst, Expr>()) {
+    constructor(bytecode: Parameters<typeof arrayify>[0], step: Undef<string> = new Cancun(), main = new State<Inst, Expr>()) {
         this.bytecode = arrayify(bytecode);
 
-        const evm = new EVM(this.bytecode, step);
+        // A fork only decodes mnemonics it defines a step for, so `EVM` finds a step for every mnemonic it runs
+        const evm = new EVM(this.bytecode, step as Undef<string> & { readonly [m: string]: StepFn });
         evm.run(0, main);
         this.main = build(main);
 

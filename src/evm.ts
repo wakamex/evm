@@ -1,7 +1,7 @@
 import { arrayify } from './.bytes';
 import { Branch, JumpDest, Throw, type Expr, type IInst, type Inst } from './ast';
 import { ExecError, State, type Ram, type Stack } from './state';
-import { JUMPDEST, Shanghai, type Opcode, type StepFn, type Undef } from './step';
+import { Cancun, JUMPDEST, type Opcode, type StepFn, type Undef } from './step';
 
 /**
  * Represent a reacheable basic block.
@@ -92,7 +92,7 @@ export class EVM<M extends string> {
      * Creates a new `EVM` with the latest defined execution fork.
      */
     static new(bytecode: Parameters<typeof arrayify>[0]) {
-        return new EVM(bytecode, new Shanghai());
+        return new EVM(bytecode, new Cancun());
     }
 
     /**

@@ -511,6 +511,13 @@ class ArgsFetcher {
 
 const zip = Object.fromEntries;
 
+/**
+ * Creates the step for the unary built-in function `mnemonic`, _e.g._, `BALANCE` or `BLOBHASH`.
+ */
+const fn = (mnemonic: keyof typeof ast.FNS) => [
+    ast.FNS[mnemonic][2], ({ stack }: Operand<Expr>) => stack.push(new ast.Fn(mnemonic, stack.pop()))
+] as const;
+
 const FrontierStep = {
     /* Stack operations */
     POP: [0x50, ({ stack }: Operand<Expr>) => stack.pop()],
@@ -567,9 +574,7 @@ const FrontierStep = {
 
     ...SPECIAL,
     PC: [0x58, ({ stack }, op) => stack.push(new Val(BigInt(op.pc)))],
-    ...zip(Object.entries(ast.FNS).map(([m, [, , o]]) => [m, [
-        o, ({ stack }) => stack.push(new ast.Fn(m, stack.pop()))
-    ]])),
+    ...zip((['BALANCE', 'EXTCODESIZE', 'EXTCODEHASH', 'BLOCKHASH'] as const).map(m => [m, fn(m)])),
     ...DATACOPY,
 
     /* Memory operations */
@@ -858,6 +863,40 @@ const ShanghaiStep = {
     PUSH0: [0x5f, (state: State<Inst, Expr>) => state.stack.push(new Val(0n, state.id))],
 } satisfies Step;
 
+const CancunStep = {
+    ...ShanghaiStep,
+    BLOBHASH: fn('BLOBHASH'),
+    BLOBBASEFEE: [0x4a, prop('block.blobbasefee')],
+    TLOAD: [0x5c, ({ stack }: Operand<Expr>) => stack.push(new ast.TLoad(stack.pop()))],
+    TSTORE: [0x5d, ({ stack, stmts }: State<Inst, Expr>) => {
+        const slot = stack.pop();
+        const value = stack.pop();
+        if (slot.tag === 'Local') slot.nrefs--;
+        stmts.push(new ast.TStore(slot, value));
+    }],
+    MCOPY: [0x5e, function mcopy({ stack, memory }: Ram<Expr>) {
+        const dest = stack.pop().eval();
+        const offset = stack.pop();
+        const size = stack.pop();
+        // As in `datacopy`, a symbolic destination leaves `memory` unchanged
+        if (!dest.isVal()) return;
+
+        const [src, len] = [offset.eval(), size.eval()];
+        if (src.isVal() && len.isVal() && len.val <= MAXSIZE) {
+            // Reads every source word before writing any, so overlapping regions copy as `MCOPY` does
+            const words = memory.range(src.val, len.val, i => new ast.MLoad(new Val(i)));
+            memory.invalidateRange(dest, len);
+            words.forEach((word, i) => {
+                const at = 32n * BigInt(i);
+                // A trailing partial word only overwrites part of its destination word, so it stays invalidated
+                if (at + 32n <= len.val) memory.set(dest.val + at, word);
+            });
+        } else {
+            memory.set(dest.val, new ast.DataCopy('mcopy', offset, size));
+        }
+    }],
+} satisfies Step;
+
 // https://github.com/vyperlang/vyper/issues/1603#issuecomment-529238275
 const isSelectorMLoadCallData = (expr: Expr, memory: Ram<Expr>['memory']) =>
     expr.tag === 'MLoad' &&
@@ -994,3 +1033,20 @@ export const Paris = ForkFactory(ParisStep);
  * @see https://soliditylang.org/blog/2023/05/10/solidity-0.8.20-release-announcement/
  */
 export const Shanghai = ForkFactory({ ...ShanghaiStep, ...VyperFunctionSelector, ...SubFunctionSelector });
+
+/**
+ * Defines the `Cancun` hardfork.
+ * It includes the `TLOAD`, `TSTORE`, `MCOPY`, `BLOBHASH` and `BLOBBASEFEE` instructions.
+ *
+ * Solidity `0.8.24` supports Cancun.
+ * From `0.8.25`, Cancun is its default EVM version and its code generator copies memory with `mcopy`.
+ *
+ * @see https://ethereum.github.io/execution-specs/diffs/shanghai_cancun.html
+ * @see https://eips.ethereum.org/EIPS/eip-1153
+ * @see https://eips.ethereum.org/EIPS/eip-4844
+ * @see https://eips.ethereum.org/EIPS/eip-5656
+ * @see https://eips.ethereum.org/EIPS/eip-7516
+ * @see https://soliditylang.org/blog/2024/01/26/solidity-0.8.24-release-announcement/
+ * @see https://soliditylang.org/blog/2024/03/14/solidity-0.8.25-release-announcement/
+ */
+export const Cancun = ForkFactory({ ...CancunStep, ...VyperFunctionSelector, ...SubFunctionSelector });

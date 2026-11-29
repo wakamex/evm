@@ -21,7 +21,7 @@ import type {
 } from './system';
 import type { Log } from './log';
 import type { Branch, Jump, JumpDest, Jumpi, Sig, SigCase } from './flow';
-import type { MappingLoad, MappingStore, SLoad, SStore } from './storage';
+import type { MappingLoad, MappingStore, SLoad, SStore, TLoad, TStore } from './storage';
 
 /**
  *
@@ -63,6 +63,7 @@ export type Expr =
     | DelegateCall
     | SLoad
     | MappingLoad
+    | TLoad
     | Local;
 
 export const isExpr = (expr: unknown): expr is Expr =>
@@ -104,6 +105,7 @@ export type Inst =
     | SigCase
     | SStore
     | MappingStore
+    | TStore
     | Throw
     | Locali;
 

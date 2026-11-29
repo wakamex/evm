@@ -1,8 +1,8 @@
 import { expect } from 'chai';
 
-import { Opcode, type Operand, sol, Stack, State, London, Paris, Shanghai, ExecError, splitMetadataHash, yul, Memory } from 'sevm';
+import { Opcode, type Operand, sol, Stack, State, London, Paris, Shanghai, Cancun, Contract, ExecError, splitMetadataHash, yul, Memory } from 'sevm';
 import { Val, type Expr, Local, Locali, type Inst, Invalid, MStore, Jump, Branch, Jumpi, Log, type IEvents, Props, DataCopy, Sub, Variable } from 'sevm/ast';
-import { Add, Create, MLoad, Return, SelfDestruct, Stop } from 'sevm/ast';
+import { Add, CallDataLoad, Create, Fn, MLoad, Return, SelfDestruct, Stop, TLoad, TStore } from 'sevm/ast';
 import * as ast from 'sevm/ast';
 import { compile } from './utils/solc';
 import { fnselector } from './utils/selector';
@@ -653,6 +653,116 @@ describe('::step', function () {
             const stack = new Stack<Expr>();
             step[mnemonic as 'PREVRANDAO']({ stack });
             expect(stack.top).to.be.equal(Props['block.prevrandao']);
+        });
+    });
+
+    describe('Shanghai -> Cancun upgrade', function () {
+        const step = new Cancun();
+
+        ([
+            [0x49, 'BLOBHASH'],
+            [0x4a, 'BLOBBASEFEE'],
+            [0x5c, 'TLOAD'],
+            [0x5d, 'TSTORE'],
+            [0x5e, 'MCOPY'],
+        ] as const).forEach(([opcode, mnemonic]) => {
+            it(`should decode \`0x${opcode.toString(16)}\` -> \`${mnemonic}\` with Cancun but not with Shanghai`, function () {
+                expect(new Shanghai()[opcode]).to.be.deep.equal([0, true, 'UNDEF']);
+                expect(step[opcode]).to.be.deep.equal([0, false, mnemonic]);
+            });
+        });
+
+        it('should push `BLOBHASH` of an index', function () {
+            const stack = new Stack<Expr>();
+            stack.push(new Val(1n));
+            step.BLOBHASH({ stack });
+            expect(stack.values).to.be.deep.equal([new Fn('BLOBHASH', new Val(1n))]);
+            expect(sol`${stack.top!}`).to.be.equal('blobhash(0x1)');
+            expect(yul`${stack.top!}`).to.be.equal('blobhash(0x1)');
+        });
+
+        it('should push `BLOBBASEFEE`', function () {
+            const stack = new Stack<Expr>();
+            step.BLOBBASEFEE({ stack });
+            expect(stack.top).to.be.equal(Props['block.blobbasefee']);
+            expect(sol`${stack.top!}`).to.be.equal('block.blobbasefee');
+            expect(yul`${stack.top!}`).to.be.equal('blobbasefee()');
+        });
+
+        it('should `TSTORE` and `TLOAD` apart from persistent storage', function () {
+            const step = new Cancun();
+            const state = new State<Inst, Expr>();
+            state.stack.push(new Val(2n));
+            state.stack.push(new Val(1n));
+            step.TSTORE(state);
+            state.stack.push(new Val(1n));
+            step.TLOAD(state);
+
+            expect(state.stmts).to.be.deep.equal([new TStore(new Val(1n), new Val(2n))]);
+            expect(state.stack.values).to.be.deep.equal([new TLoad(new Val(1n))]);
+            expect(step.variables).to.be.empty;
+            expect(sol`${state.stmts[0]}`).to.be.equal('transient[0x1] = 0x2;');
+            expect(yul`${state.stmts[0]}`).to.be.equal('tstore(0x1, 0x2)');
+            expect(sol`${state.stack.top!}`).to.be.equal('transient[0x1]');
+            expect(yul`${state.stack.top!}`).to.be.equal('tload(0x1)');
+        });
+
+        describe('MCOPY', function () {
+            const [A, B, C, D] = [Props['block.coinbase'], Props['block.number'], Props['msg.sender'], Props['tx.origin']];
+
+            const mcopy = (memory: Memory<Expr>, dest: Expr, src: Expr, size: Expr) => {
+                const state = new State<Inst, Expr>(new Stack(), memory);
+                state.stack.push(size);
+                state.stack.push(src);
+                state.stack.push(dest);
+                step.MCOPY(state);
+                expect(state.stack.values).to.be.deep.equal([]);
+                expect(state.stmts).to.be.deep.equal([]);
+                return state.memory;
+            };
+
+            it('should copy whole words', function () {
+                expect(mcopy(new Memory<Expr>().set(0x80n, A), new Val(0xa0n), new Val(0x80n), new Val(0x20n)))
+                    .to.be.deep.equal(new Memory<Expr>().set(0x80n, A).set(0xa0n, A));
+            });
+
+            it('should copy overlapping regions as if through a buffer', function () {
+                expect(mcopy(new Memory<Expr>().set(0x80n, A).set(0xa0n, B), new Val(0xa0n), new Val(0x80n), new Val(0x40n)))
+                    .to.be.deep.equal(new Memory<Expr>().set(0x80n, A).set(0xa0n, A).set(0xc0n, B));
+            });
+
+            it('should invalidate the destination word of a trailing partial word', function () {
+                expect(mcopy(new Memory<Expr>().set(0x80n, A).set(0xa0n, B).set(0xe0n, C).set(0x100n, D), new Val(0xe0n), new Val(0x80n), new Val(0x30n)))
+                    .to.be.deep.equal(new Memory<Expr>().set(0x80n, A).set(0xa0n, B).set(0xe0n, A));
+            });
+
+            it('should copy an unknown source word as its `MLOAD`', function () {
+                expect(mcopy(new Memory<Expr>(), new Val(0xa0n), new Val(0x80n), new Val(0x20n)))
+                    .to.be.deep.equal(new Memory<Expr>().set(0xa0n, new MLoad(new Val(0x80n))));
+            });
+
+            it('should store a `DataCopy` when the size is symbolic', function () {
+                const size = new CallDataLoad(new Val(4n));
+                const memory = mcopy(new Memory<Expr>(), new Val(0xa0n), new Val(0x80n), size);
+                expect(memory).to.be.deep.equal(new Memory<Expr>().set(0xa0n, new DataCopy('mcopy', new Val(0x80n), size)));
+                expect(sol`${memory.get(0xa0n)!}`).to.be.equal('memory[0x80:(0x80+_arg0)]');
+            });
+
+            it('should leave memory unchanged when the destination is symbolic', function () {
+                expect(mcopy(new Memory<Expr>().set(0x80n, A), new CallDataLoad(new Val(4n)), new Val(0x80n), new Val(0x20n)))
+                    .to.be.deep.equal(new Memory<Expr>().set(0x80n, A));
+            });
+        });
+
+        it('should decompile a contract using transient storage and `MCOPY`', function () {
+            // tstore(0, caller()) mstore(0x80, tload(0)) mcopy(0xa0, 0x80, 0x20) return(0xa0, 0x20)
+            const bytecode = '335f5d5f5c6080526020608060a05e602060a0f3';
+
+            expect(new Contract(bytecode, new Shanghai()).solidify()).to.contain("revert('Invalid instruction (0x5d)');");
+
+            const text = new Contract(bytecode).solidify();
+            expect(text).to.contain('transient[0x0] = msg.sender;');
+            expect(text).to.contain('return transient[0x0];');
         });
     });
 });

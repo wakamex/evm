@@ -75,6 +75,8 @@ function yulExpr(expr: Expr): string {
                     return yul`extcodecopy(${expr.address}, ${expr.offset}, ${expr.size})`;
                 case 'returndatacopy':
                     return yul`returndatacopy(${expr.offset}, ${expr.size})`;
+                case 'mcopy':
+                    return yul`mcopy(${expr.offset}, ${expr.size})`;
             }
         case 'MLoad':
             return yul`mload(${expr.location})`;
@@ -100,6 +102,8 @@ function yulExpr(expr: Expr): string {
             return yul`sload(${expr.slot})`;
         case 'MappingLoad':
             return yul`sload(${expr.slot}/*base${expr.location}${yulMapArgs(expr)}*/)`;
+        case 'TLoad':
+            return yul`tload(${expr.slot})`;
     }
 }
 
@@ -137,6 +141,8 @@ function yulInst(inst: Inst): string {
             return yul`sstore(${inst.slot}, ${inst.data})`;
         case 'MappingStore':
             return yul`sstore(${inst.slot}, ${inst.data}) /*${inst.location}${yulMapArgs(inst)}*/`;
+        case 'TStore':
+            return yul`tstore(${inst.slot}, ${inst.data})`;
         case 'Throw':
             return `throw('${inst.reason}');`;
     }

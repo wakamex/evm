@@ -119,6 +119,8 @@ function solExpr(expr: Expr): string {
                     return sol`address(${expr.address}).code[${expr.offset}:(${expr.offset}+${expr.size})]`;
                 case 'returndatacopy':
                     return sol`output[${expr.offset}:(${expr.offset}+${expr.size})]`;
+                case 'mcopy':
+                    return sol`memory[${expr.offset}:(${expr.offset}+${expr.size})]`;
             }
         case 'MLoad':
             return sol`memory[${expr.location}]`;
@@ -165,6 +167,8 @@ function solExpr(expr: Expr): string {
                 return sol`storage[${expr.slot}]`;
             }
         }
+        case 'TLoad':
+            return sol`transient[${expr.slot}]`;
         case 'MappingLoad': {
             let mappingName = `mapping${expr.location + 1}`;
             const maybeName = expr.mappings[expr.location].name;
@@ -274,6 +278,8 @@ function solInst(inst: Inst): string {
                 return sol`${varName} = ${inst.data};`;
             }
         }
+        case 'TStore':
+            return sol`transient[${inst.slot.eval()}] = ${inst.data};`;
         case 'MappingStore': {
             let mappingName = `mapping${inst.location + 1}`;
             if (inst.location in inst.mappings && inst.mappings[inst.location].name) {

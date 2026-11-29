@@ -48,6 +48,7 @@ export const Props = Object.assign(
         ['gaslimit', 'uint'],
         ['chainid', 'uint'],
         ['prevrandao', 'uint'],
+        ['blobbasefee', 'uint'],
     ] as const, 'block').map(prop)),
     Object.fromEntries(applyPrefix([
         ['sender', 'address'],
@@ -64,6 +65,7 @@ export const FNS = {
     EXTCODESIZE: [(address: string) => `address(${address}).code.length`, 'uint256', 0x3b],
     EXTCODEHASH: [(address: string) => `keccak256(address(${address}).code)`, 'bytes32', 0x3f],
     BLOCKHASH: [(blockNumber: string) => `blockhash(${blockNumber})`, 'bytes32', 0x40],
+    BLOBHASH: [(index: string) => `blobhash(${index})`, 'bytes32', 0x49],
 } as const;
 
 export class Fn extends Tag {
@@ -81,7 +83,7 @@ export class Fn extends Tag {
 export class DataCopy extends Tag {
     readonly tag = 'DataCopy';
     constructor(
-        readonly kind: 'calldatacopy' | 'codecopy' | 'extcodecopy' | 'returndatacopy',
+        readonly kind: 'calldatacopy' | 'codecopy' | 'extcodecopy' | 'returndatacopy' | 'mcopy',
         readonly offset: Expr,
         readonly size: Expr,
         readonly address?: Expr,

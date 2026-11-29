@@ -281,7 +281,8 @@ describe('::evm', function () {
     });
 
     describe('special', function () {
-        Object.values(Props).forEach(prop => {
+        // `block.blobbasefee` needs solc 0.8.24, newer than the test compilers; `step.test.ts` covers it
+        Object.values(Props).filter(prop => prop.symbol !== 'block.blobbasefee').forEach(prop => {
             it(`should get \`${prop.symbol}\` from compiled code`, function () {
                 const src = `contract Test {
                         event Deposit(${prop.type});
